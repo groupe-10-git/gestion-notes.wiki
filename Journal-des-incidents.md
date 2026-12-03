@@ -49,6 +49,51 @@ git rev-list --count develop..main    # 0 : main n'a plus rien que develop n'ait
 - Fusion par commit de fusion uniquement.
 - Consigne à toute l'équipe : ne plus modifier de fichier depuis le site GitHub.
 
+## Incident #53 : la v1.0.0 plante sur un CSV enregistré avec BOM
+
+### Constat
+
+Le 03/12, juste après la publication de la v1.0.0, on a ouvert `donnees/exemple.csv` dans Excel puis on l'a enregistré en « CSV UTF-8 », comme le ferait n'importe quel utilisateur sous Windows. Au lancement, le programme s'arrête :
+
+```
+ValueError: could not convert string to float: 'notes sur 20'
+```
+
+### Cause
+
+Excel et le Bloc-notes ajoutent un **BOM** (3 octets invisibles) au début des fichiers UTF-8. `lire_csv()` ouvrait le fichier en `utf-8` : le BOM restait collé au début de la première ligne, qui ne commençait donc plus par `#`. La ligne de commentaire était lue comme un étudiant, avec « notes sur 20 » comme note.
+
+### Diagnostic
+
+On a d'abord écrit un test qui reproduit le problème, avec un fichier écrit en `utf-8-sig` (donc avec BOM) :
+
+```bash
+git switch -c hotfix/1.0.1 main
+pytest tests/test_lecture.py    # 1 failed : ValueError, le bug est reproduit
+```
+
+### Correction
+
+Le bug touche la version publiée : la correction part donc de `main`, dans une branche `hotfix/1.0.1`, et pas de `develop`.
+
+```bash
+# test(lecture) : le test qui échoue, dans son propre commit
+# fix(lecture)  : encoding="utf-8" devient encoding="utf-8-sig" dans lire_csv()
+pytest                           # 31 passed
+# chore(release) : version 1.0.1 dans pyproject.toml et __init__.py
+git push -u origin hotfix/1.0.1  # PR #54 vers main, relue et approuvée
+git switch main && git pull
+git tag -a v1.0.1 -m "Version 1.0.1 : lecture des CSV avec BOM (#53)"
+git push origin v1.0.1           # release v1.0.1 et site publiés par les workflows
+```
+
+Ensuite, PR de `main` vers `develop` pour que la correction ne soit pas perdue dans la prochaine version.
+
+### Prévention
+
+- Le test `test_lecture_fichier_avec_bom` reste dans la suite : la CI le relance sur chaque pull request.
+- `utf-8-sig` accepte les fichiers avec ou sans BOM, sans rien changer pour les fichiers déjà valides.
+
 Voir aussi les [[Conventions de l'équipe|Conventions-de-l'équipe]].
 
 Retour à l'[[accueil|Home]].
